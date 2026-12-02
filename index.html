@@ -152,6 +152,9 @@ let running=false;
 let rec=null, recWanted=false;
 let autoPos=0;    // 定速模式的小数位置
 let lastT=0;
+// 语速跟随：vpos=屏幕上平滑移动的“虚拟朗读位置”，anchor=语音识别确认的位置
+let vpos=0, anchor=0, rate=+store.get('rate',4.5)||4.5; // rate：字/秒，会自学习并记住
+let hist=[], lastGrowT=0, prevHLen=0, hold=0, pz=[];
 
 // ---------- 编辑页 ----------
 $('script').value=store.get('script',SAMPLE);
@@ -180,7 +183,7 @@ const isChar=ch=>/[\p{L}\p{N}]/u.test(ch);
 function build(){
   const raw=$('script').value.trim();
   const box=$('text'); box.textContent='';
-  norm=[];spans=[];punct=[];
+  norm=[];spans=[];punct=[];pz=[];
   const frag=document.createDocumentFragment();
   // 按行渲染：空行只占半行高（0.5 倍行高），不再是整整一行
   for(const line of raw.split('\n')){
@@ -190,14 +193,15 @@ function build(){
     for(const ch of line.replace(/\r/g,'')){
       const s=document.createElement('span'); s.textContent=ch;
       if(isChar(ch)){ s.dataset.i=norm.length; norm.push(ch.toLowerCase()); spans.push(s); }
-      else { s.dataset.n=norm.length; punct.push(s); }
+      else { s.dataset.n=norm.length; punct.push(s);
+        if(norm.length) pz[norm.length-1]=Math.max(pz[norm.length-1]||0,/[。！？!?…；;]/.test(ch)?0.3:/[，,、：:]/.test(ch)?0.12:0.05); }
       div.appendChild(s);
     }
     frag.appendChild(div);
   }
   box.appendChild(frag);
   box.classList.toggle('mirror',store.get('mirror','0')==='1');
-  cur=0;autoPos=0;paint(0,true);
+  cur=0;autoPos=0;vpos=0;anchor=0;hist=[];hold=0;paint(0,true);
   setScroll(0); scrollNow=0; scrollTarget=0;
 }
 
@@ -238,7 +242,7 @@ function syncScroll(snap){
 }
 function setCur(n){
   n=Math.max(0,Math.min(n,spans.length));
-  cur=n; paint(n); scrollTarget=Math.max(0,targetFor(cur));
+  cur=n; vpos=n; anchor=n; hist=[]; hold=0; paint(n); scrollTarget=Math.max(0,targetFor(cur));
 }
 function jumpTo(n){
   setCur(n);autoPos=n;syncScroll(mode==='auto');
@@ -286,8 +290,27 @@ function frame(t){
     }
     $('heardTxt').textContent=`匀速滚动 ${$('spd').value} 像素/秒`;
   } else if(mode==='voice'&&!touching&&t-touchT>1500){
-    const sc=$('scroller');
-    scrollNow+=(scrollTarget-scrollNow)*0.07;
+    if(running){
+      // 语速跟随：说话期间，按估计的语速让位置持续往前走；识别结果只用来校准（拉回/追上），不再靠“突然跳”
+      const now=performance.now(), prevV=vpos;
+      const speaking=now-lastGrowT<1200;
+      if(speaking){
+        if(hold>0)hold-=dt;
+        else{
+          const b=Math.floor(vpos); vpos+=rate*dt; const a=Math.floor(vpos);
+          if(a>b){ for(let k=b+1;k<=a;k++){ if(pz[k-1]&&k>anchor){vpos=k;hold=pz[k-1];break} } } // 标点处略作停顿
+        }
+      }
+      const maxAhead=Math.max(5,rate*1.4);          // 最多比识别结果超前约 1.4 秒
+      if(vpos>anchor+maxAhead)vpos=anchor+maxAhead;
+      if(vpos<anchor){const gap=anchor-vpos; vpos+=Math.min(gap,Math.max(rate*1.6,Math.min(gap*2.5,70))*dt)} // 落后了：加速追上，但仍是连续滚动
+      vpos=Math.min(vpos,spans.length);
+      if(vpos!==prevV){
+        const c=Math.floor(vpos); if(c!==cur){cur=c;paint(c)}
+        scrollTarget=Math.max(0,targetFor(Math.min(vpos,spans.length-1)));
+      }
+    }
+    scrollNow+=(scrollTarget-scrollNow)*(1-Math.exp(-dt*7));
     if(Math.abs(scrollTarget-scrollNow)<0.3)scrollNow=scrollTarget;
     setScroll(scrollNow);
   }
@@ -304,7 +327,7 @@ function indexAtY(y){ // 第一个“中心线在 y 之下”的字
 }
 function curFromScroll(){
   const sc=$('scroller'); const lo=indexAtY(sc.scrollTop+sc.clientHeight*0.34);
-  if(lo!==cur){cur=lo;autoPos=lo;paint(lo)}
+  if(lo!==cur){cur=lo;autoPos=lo;vpos=lo;anchor=lo;hist=[];hold=0;paint(lo)}
 }
 // ---------- 语音指令：整体上/下移若干行 ----------
 let toastT=0;
@@ -394,7 +417,7 @@ function startAll(){
     if(!window.isSecureContext){$('heardTxt').textContent='需要 https 或 localhost 才能用麦克风（见说明）';return}
     recWanted=true; startRec(SR);
   }
-  running=true; autoPos=cur; scrollNow=$('scroller').scrollTop;
+  running=true; autoPos=cur; vpos=anchor=cur; hist=[]; hold=0; lastGrowT=0; scrollNow=$('scroller').scrollTop;
   $('start').textContent='暂停'; $('start').classList.add('on'); $('start').classList.remove('primary');
   $('ovPlay').textContent='暂停';
   if(!$('run').classList.contains('full')) enterFull();
@@ -409,14 +432,14 @@ function stopAll(){
 
 // ---------- 语音识别 + 对齐 ----------
 function startRec(SR){
-  cmdSeen={};cmdBase=0; // 新的识别会话，累计文本从头算
+  cmdSeen={};cmdBase=0;prevHLen=0; // 新的识别会话，累计文本从头算
   rec=new SR(); rec.lang='zh-CN'; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
   rec.onstart=()=>$('dot').classList.add('live');
   rec.onerror=e=>{ if(e.error==='not-allowed'||e.error==='service-not-allowed'){recWanted=false;$('heardTxt').textContent='麦克风/语音识别权限被拒绝：请在 设置→Safari 里允许，并在 设置→通用→键盘 打开「听写」';stopAll()} };
   rec.onend=()=>{ $('dot').classList.remove('live'); if(recWanted){ setTimeout(()=>{ if(recWanted){try{startRec(SR)}catch(e){}} },200) } };
   rec.onresult=ev=>{
     let txt=''; for(let i=0;i<ev.results.length;i++)txt+=ev.results[i][0].transcript;
-    $('heardTxt').textContent=txt;
+    $('heardTxt').textContent=txt+'  · '+rate.toFixed(1)+'字/秒';
     if(checkCmd(txt))return;
     onHeard(txt);
   };
@@ -425,21 +448,22 @@ function startRec(SR){
 function normStr(s){let o=[];for(const ch of s)if(isChar(ch))o.push(ch.toLowerCase());return o}
 function onHeard(txt){
   let h=normStr(txt);
+  if(h.length>prevHLen)lastGrowT=performance.now(); prevHLen=h.length; // 有新内容 = 正在说话
   if(cmdBase){ if(h.length<=cmdBase) return; h=h.slice(cmdBase) }
   if(h.length<2) return;
   // 取最近 6 个字，在当前位置附近找最匹配的位置
   for(const L of [Math.min(6,h.length),Math.min(3,h.length)]){
     const tail=h.slice(-L);
-    const lo=Math.max(L-1,cur-6), hi=Math.min(norm.length-1,cur+70);
+    const lo=Math.max(L-1,anchor-6), hi=Math.min(norm.length-1,anchor+70);
     let best=-1,bestScore=0;
     for(let p=lo;p<=hi;p++){
       let s=0;
       for(let k=0;k<L;k++){ if(norm[p-k]===tail[L-1-k]) s+= (k===0?1.3:1) }
-      s-=Math.abs(p+1-(cur+L))*0.02; // 偏好离当前位置近
+      s-=Math.abs(p+1-(anchor+L))*0.02; // 偏好离当前位置近
       if(s>bestScore){bestScore=s;best=p}
     }
     const need=L>=6?4:L; // 6 字至少对 4 个；3 字必须全对
-    if(best>=0&&bestScore>=need&&best+1>cur){ setCur(best+1); autoPos=cur; jumpCand=null; return }
+    if(best>=0&&bestScore>=need){ if(best+1>anchor)advance(best+1); jumpCand=null; return }
   }
   // 附近对不上：可能是重读/跳读。优先从当前位置往回找最近的一处；找不到再往后找最近的一处
   const p=findJump(h);
@@ -449,6 +473,16 @@ function onHeard(txt){
   if(jumpCand.n>=2){ setCur(p+1); autoPos=cur; jumpCand=null; toast('↺ 已跳到你重读的位置') }
 }
 let jumpCand=null;
+// 识别确认到第 n 个字：记录时间点，估计语速（只统计连续说话的片段），并把位置交给平滑追赶
+function advance(n){
+  const now=performance.now();
+  hist.push([now,n]); while(hist.length>12||(hist.length>1&&now-hist[0][0]>9000))hist.shift();
+  let dn=0,dtt=0;
+  for(let i=1;i<hist.length;i++){const d=(hist[i][0]-hist[i-1][0])/1000; if(d<2.2&&hist[i][1]>=hist[i-1][1]&&hist[i][1]-hist[i-1][1]<=15){dn+=hist[i][1]-hist[i-1][1];dtt+=d}}
+  if(dtt>=1.5&&dn>=4){rate=rate*0.6+Math.min(9,Math.max(2,dn/dtt))*0.4; store.set('rate',rate.toFixed(2))}
+  anchor=n; lastGrowT=now;
+  if(vpos<=n)hold=0;
+}
 function matchAt(p,tail){let s=0;const L=tail.length;for(let k=0;k<L;k++){if(norm[p-k]===tail[L-1-k])s++}return s}
 function findJump(h){
   // 先用 8 字（允许错 2 个），再用 6 字（允许错 1 个）：口误、同音字都能容忍
@@ -456,9 +490,9 @@ function findJump(h){
     if(h.length<L) continue;
     const tail=h.slice(-L);
     // 往回找：从当前位置开始向前，第一个命中的就是最近的
-    for(let p=Math.min(cur-7,norm.length-1);p>=L-1;p--){ if(matchAt(p,tail)>=need) return p }
+    for(let p=Math.min(anchor-7,norm.length-1);p>=L-1;p--){ if(matchAt(p,tail)>=need) return p }
     // 往后找：超出对稿窗口的更远处，同样取最近的
-    for(let p=cur+71;p<norm.length;p++){ if(matchAt(p,tail)>=need) return p }
+    for(let p=anchor+71;p<norm.length;p++){ if(matchAt(p,tail)>=need) return p }
   }
   return -1;
 }

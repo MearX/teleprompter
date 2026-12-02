@@ -6,6 +6,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="提词器">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
 <title>语音提词器</title>
 <style>
 :root{--bg:#0b0b0d;--fg:#f4f4f6;--dim:#55565c;--accent:#ffd23f;--panel:#1a1a1e;--line:#2c2c32;--fs:40px}
@@ -33,7 +37,7 @@ button.on{background:#e5484d;color:#fff}
 #stage{position:relative;flex:1;overflow:hidden}
 #scroller{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 24px;scrollbar-width:none}
 #scroller::-webkit-scrollbar{display:none}
-#text{font-size:var(--fs);line-height:1.65;font-weight:600;padding:36vh 0 60vh;letter-spacing:.02em;word-break:break-all;white-space:pre-wrap}
+#text{font-size:var(--fs);line-height:var(--lh,1.65);font-weight:600;padding:36vh 0 60vh;letter-spacing:var(--ls,.02em);word-break:break-all;white-space:pre-wrap}
 #text.mirror{transform:scaleX(-1)}
 #text span{color:var(--fg);transition:color .25s}
 #text span.done{color:var(--dim)}
@@ -64,6 +68,11 @@ button.on{background:#e5484d;color:#fff}
 #ov{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);display:none;gap:8px;background:rgba(40,40,46,.92);backdrop-filter:blur(10px);border-radius:18px;padding:8px;z-index:9}
 #run.full #ov.show{display:flex}
 #ov button{background:#3a3a42;padding:10px 14px;font-size:15px}
+#ov{flex-wrap:wrap;justify-content:center;max-width:94vw}
+#toast{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(60,60,66,.9);color:#fff;font-size:15px;padding:8px 16px;border-radius:20px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:20}
+#toast.show{opacity:1}
+#hint{margin-top:10px;font-size:13px;color:#8a8a92;line-height:1.5;display:none}
+#hint b{color:#cfcfd6}
 </style>
 </head>
 <body>
@@ -73,10 +82,13 @@ button.on{background:#e5484d;color:#fff}
   <textarea id="script" placeholder="把你的口播稿粘贴到这里…"></textarea>
   <div class="row">
     <label>字号 <input type="range" id="fsEdit" min="24" max="72" value="40"></label>
+    <label>字距 <input type="range" id="lsEdit" min="0" max="0.3" step="0.01" value="0.02"></label>
+    <label>行距 <input type="range" id="lhEdit" min="1.2" max="2.6" step="0.05" value="1.65"></label>
     <label><input type="checkbox" id="mirrorEdit"> 镜像（外接反光板）</label>
     <span class="grow"></span>
     <button id="clear">清空</button>
   </div>
+  <div id="hint">想去掉浏览器上下栏：点 Safari 底部的<b>「分享」→「添加到主屏幕」</b>，以后从桌面图标打开，就是真正全屏。<br>语音指令（语音跟随模式）：<b>「往上一点」</b>回看前面两行、<b>「往下一点」</b>往后跳两行、<b>「回到开头」</b>。</div>
   <button class="primary go" id="go">开始提词</button>
 </div>
 
@@ -96,6 +108,10 @@ button.on{background:#e5484d;color:#fff}
     </div>
     <div class="r">
       <span class="lab">字号</span><input type="range" id="fs" min="24" max="72" value="40">
+      <span class="lab">字距</span><input type="range" id="ls" min="0" max="0.3" step="0.01" value="0.02">
+    </div>
+    <div class="r">
+      <span class="lab">行距</span><input type="range" id="lh" min="1.2" max="2.6" step="0.05" value="1.65">
       <span class="lab" id="spdLab">速度</span><input type="range" id="spd" min="8" max="200" step="2" value="40">
     </div>
     <div class="r">
@@ -110,8 +126,11 @@ button.on{background:#e5484d;color:#fff}
     <button id="ovExit">✕ 退出</button>
     <button id="ovPlay" class="primary">暂停</button>
     <button id="ovFs-">A−</button><button id="ovFs+">A+</button>
+    <button id="ovLs-">字距−</button><button id="ovLs+">字距+</button>
+    <button id="ovLh-">行距−</button><button id="ovLh+">行距+</button>
     <button id="ovSlow">慢</button><button id="ovFast">快</button>
   </div>
+  <div id="toast"></div>
 </div>
 
 <script>
@@ -139,6 +158,16 @@ $('mirrorEdit').checked=store.get('mirror','0')==='1';
 $('fsEdit').oninput=e=>setFs(+e.target.value);
 $('fs').oninput=e=>{setFs(+e.target.value);syncScroll(true)};
 function setFs(v){document.documentElement.style.setProperty('--fs',v+'px');store.set('fs',v);$('fs').value=$('fsEdit').value=v}
+// 字距 / 行距
+function setLs(v){v=Math.min(0.3,Math.max(0,+(+v).toFixed(2)));document.documentElement.style.setProperty('--ls',v+'em');store.set('ls',v);$('ls').value=$('lsEdit').value=v}
+function setLh(v){v=Math.min(2.6,Math.max(1.2,+(+v).toFixed(2)));document.documentElement.style.setProperty('--lh',v);store.set('lh',v);$('lh').value=$('lhEdit').value=v}
+setLs(store.get('ls',0.02)); setLh(store.get('lh',1.65));
+$('lsEdit').oninput=e=>setLs(e.target.value);
+$('lhEdit').oninput=e=>setLh(e.target.value);
+$('ls').oninput=e=>{setLs(e.target.value);syncScroll(true)};
+$('lh').oninput=e=>{setLh(e.target.value);syncScroll(true)};
+// 提示：不是从主屏幕图标打开时显示
+if(!(window.navigator.standalone||matchMedia('(display-mode: standalone)').matches)) $('hint').style.display='block';
 $('spd').value=store.get('spd2',40);
 $('spd').oninput=e=>store.set('spd2',e.target.value);
 
@@ -146,17 +175,18 @@ const isChar=ch=>/[\p{L}\p{N}]/u.test(ch);
 function build(){
   const raw=$('script').value.trim();
   const box=$('text'); box.textContent='';
-  norm=[];spans=[];
+  norm=[];spans=[];punct=[];
   const frag=document.createDocumentFragment();
   for(const ch of raw){
     const s=document.createElement('span'); s.textContent=ch;
     if(isChar(ch)){ s.dataset.i=norm.length; norm.push(ch.toLowerCase()); spans.push(s); }
+    else { s.dataset.n=norm.length; punct.push(s); }
     frag.appendChild(s);
   }
   box.appendChild(frag);
   box.classList.toggle('mirror',store.get('mirror','0')==='1');
   cur=0;autoPos=0;paint(0,true);
-  $('scroller').scrollTop=0; scrollNow=0;
+  setScroll(0); scrollNow=0; scrollTarget=0;
 }
 
 $('go').onclick=()=>{
@@ -170,13 +200,14 @@ $('rewind').onclick=()=>{jumpTo(0)};
 $('mirror').onclick=()=>{const m=store.get('mirror','0')==='1'?'0':'1';store.set('mirror',m);$('mirrorEdit').checked=m==='1';$('text').classList.toggle('mirror',m==='1')};
 
 // ---------- 高亮与滚动 ----------
-let painted=0;
+let painted=0, punct=[];
 function paint(n,force){
-  if(force){spans.forEach(s=>s.className='');painted=0}
+  if(force){spans.forEach(s=>s.className='');punct.forEach(s=>s.className='');painted=0}
   if(n>painted){for(let i=painted;i<n&&i<spans.length;i++)spans[i].className='done'}
   else if(n<painted){for(let i=n;i<painted&&i<spans.length;i++)spans[i].className=''}
   painted=n;
-  spans.forEach&&0;
+  // 标点和文字一样：读过就变暗
+  for(const p of punct){ p.className=(n>0&&+p.dataset.n<=n)?'done':'' }
   if(spans[n]){ if(paint.prev&&paint.prev!==spans[n]&&paint.prev.className==='now')paint.prev.className='';spans[n].className='now';paint.prev=spans[n]}
 }
 let scrollNow=0, scrollTarget=0;
@@ -191,7 +222,7 @@ function targetFor(pos){
 }
 function syncScroll(snap){
   scrollTarget=Math.max(0,targetFor(cur));
-  if(snap){scrollNow=scrollTarget;$('scroller').scrollTop=scrollNow}
+  if(snap){scrollNow=scrollTarget;setScroll(scrollNow)}
 }
 function setCur(n){
   n=Math.max(0,Math.min(n,spans.length));
@@ -202,7 +233,13 @@ function jumpTo(n){
 }
 // 点击：全屏时呼出/隐藏控制条；非全屏时点文字 → 从这里开始
 $('scroller').addEventListener('click',e=>{
-  if($('run').classList.contains('full')){toggleOv();return}
+  const full=$('run').classList.contains('full');
+  if(mode==='auto'&&(running||full)){ // 匀速模式：单击 = 暂停 / 继续
+    if(running){stopAll(); if(full)showOv(true)}
+    else{startAll(); $('ov').classList.remove('show')}
+    return;
+  }
+  if(full){toggleOv();return}
   const t=e.target.closest('#text span'); if(!t) return;
   let i=t.dataset.i; if(i==null){ // 点到标点：取最近的下一个字
     let n=t.nextElementSibling; while(n&&n.dataset.i==null)n=n.nextElementSibling;
@@ -211,20 +248,27 @@ $('scroller').addEventListener('click',e=>{
   jumpTo(+i);
 });
 // 用户手动拖动时，暂时停止自动吸附
-let touching=false,touchT=0;
+let touching=false,touchT=0,lastSet=0;
+function setScroll(v){lastSet=v;$('scroller').scrollTop=v}
 $('scroller').addEventListener('touchstart',()=>{touching=true});
-$('scroller').addEventListener('touchend',()=>{touching=false;touchT=performance.now();scrollNow=$('scroller').scrollTop});
-$('scroller').addEventListener('wheel',()=>{touchT=performance.now();scrollNow=$('scroller').scrollTop},{passive:true});
+$('scroller').addEventListener('touchend',()=>{touching=false;touchT=performance.now()});
+// 用户手动拖动（暂停时也行）：以拖到的位置为准，重新定位“读到哪了”
+$('scroller').addEventListener('scroll',()=>{
+  const y=$('scroller').scrollTop;
+  if(Math.abs(y-lastSet)<2.5) return; // 程序自己滚的，忽略
+  lastSet=y; scrollNow=y; scrollTarget=y; touchT=performance.now();
+  curFromScroll();
+});
 
 function frame(t){
   const dt=Math.min((t-lastT)/1000,0.1);lastT=t;
   if(running&&mode==='auto'){
     // 匀速：按像素/秒直接推进滚动位置，不再按行跳
     const sc=$('scroller');
-    if(touching){scrollNow=sc.scrollTop}
+    if(touching||t-touchT<300){scrollNow=sc.scrollTop}
     else{
       scrollNow+=(+$('spd').value)*dt;
-      sc.scrollTop=scrollNow;
+      setScroll(scrollNow);
       curFromScroll();
       if(cur>=spans.length-1)stopAll();
     }
@@ -233,7 +277,7 @@ function frame(t){
     const sc=$('scroller');
     scrollNow+=(scrollTarget-scrollNow)*0.07;
     if(Math.abs(scrollTarget-scrollNow)<0.3)scrollNow=scrollTarget;
-    sc.scrollTop=scrollNow;
+    setScroll(scrollNow);
   }
   requestAnimationFrame(frame);
 }
@@ -241,15 +285,56 @@ requestAnimationFrame(frame);
 
 // ---------- 模式 ----------
 // 定速模式下，根据滚动位置算出当前读到哪（黄线所在的那一行）
-function curFromScroll(){
-  const sc=$('scroller'); const y=sc.scrollTop+sc.clientHeight*0.34;
+function indexAtY(y){ // 第一个“中心线在 y 之下”的字
   let lo=0,hi=spans.length-1;
   while(lo<hi){const m=(lo+hi)>>1;const s=spans[m]; if(s.offsetTop+s.offsetHeight/2>=y)hi=m;else lo=m+1}
+  return lo;
+}
+function curFromScroll(){
+  const sc=$('scroller'); const lo=indexAtY(sc.scrollTop+sc.clientHeight*0.34);
   if(lo!==cur){cur=lo;autoPos=lo;paint(lo)}
+}
+// ---------- 语音指令：整体上/下移若干行 ----------
+let toastT=0;
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),1300)}
+function moveLines(k){ // k>0：内容向上移（往后读）；k<0：向下移（往回看）
+  if(!spans.length)return;
+  const lineH=parseFloat(getComputedStyle($('text')).lineHeight)||40;
+  const sc=$('scroller');
+  const idx=indexAtY(targetFor(cur)+k*lineH+sc.clientHeight*0.34);
+  setCur(idx); autoPos=idx;
+  if(mode==='auto'){scrollNow=Math.max(0,targetFor(idx));setScroll(scrollNow)}
+  const n=Math.abs(k)===4?'四':'两';
+  toast(k<0?`↑ 回看${n}行`:`↓ 往后${n}行`);
+}
+// 「往上一点」= 回看前面两行（内容往下移）；「往下一点」= 往后跳两行
+// 容错：识别常把“往”听成 网/王/旺/忘/望，“点”听成 店/电，“一点”听成 一点点/一点儿/一下
+const PRE='[往网王旺忘望向]', DIAN='(一点|点|一下|些)';
+// 支持：往上/向上 + (滑|划|翻) + 一点，以及“往上多滑一点”（带“多”= 移动 4 行，否则 2 行）
+const MOVE='(翻|滑|划|去)', MORE='多';
+const UPsrc =`${PRE}(上|前|回)(面|边)?${MOVE}?${MORE}?${MOVE}?${DIAN}|(回看|往回看|上翻)(一点|一下)?`;
+const DNsrc =`${PRE}(下|后)(面|边)?${MOVE}?${MORE}?${MOVE}?${DIAN}|(下翻)(一点|一下)?`;
+const UPre=new RegExp(UPsrc,'g'), DNre=new RegExp(DNsrc,'g');
+const ZAIre=new RegExp(`再(${UPsrc}|${DNsrc})`,'g'); // “再往上一点”：口头习惯，忽略
+const CMDS=[
+  {k:'up',  re:UPre, run:m=>moveLines(m.includes(MORE)?-4:-2)},
+  {k:'down',re:DNre, run:m=>moveLines(m.includes(MORE)?4:2)},
+  {k:'top', re:/回到开头|回到开始|回到最前|回开头|回头开始|从头开始|重头开始|回到头/g, run:()=>{jumpTo(0);toast('⏮ 回到开头')}},
+];
+let cmdSeen={},cmdBase=0;
+function checkCmd(txt){
+  const h=normStr(txt).join('').replace(ZAIre,''); let hit=false;
+  for(const c of CMDS){
+    const ms=[...h.matchAll(c.re)].map(m=>m[0]);
+    const seen=cmdSeen[c.k]||0;
+    if(ms.length>seen){cmdSeen[c.k]=ms.length;hit=true;for(let i=seen;i<ms.length;i++)c.run(ms[i])}
+  }
+  if(hit)cmdBase=normStr(txt).length; // 之后只用指令之后的内容去对稿
+  return hit;
 }
 // ---------- 全屏 ----------
 let ovTimer=0;
-function showOv(){$('ov').classList.add('show');clearTimeout(ovTimer);ovTimer=setTimeout(()=>$('ov').classList.remove('show'),4000)}
+function showOv(sticky){$('ov').classList.add('show');clearTimeout(ovTimer);if(!sticky)ovTimer=setTimeout(()=>$('ov').classList.remove('show'),4000)}
 function toggleOv(){ $('ov').classList.contains('show')?$('ov').classList.remove('show'):showOv() }
 function enterFull(){
   $('run').classList.add('full'); $('ov').classList.remove('show');
@@ -271,6 +356,10 @@ $('ovExit').onclick=exitFull;
 $('ovPlay').onclick=()=>{running?stopAll():startAll();showOv()};
 $('ovFs-').onclick=()=>{setFs(Math.max(24,(+store.get('fs',40))-4));syncScroll(true);showOv()};
 $('ovFs+').onclick=()=>{setFs(Math.min(72,(+store.get('fs',40))+4));syncScroll(true);showOv()};
+$('ovLs-').onclick=()=>{setLs((+store.get('ls',0.02))-0.02);syncScroll(true);showOv()};
+$('ovLs+').onclick=()=>{setLs((+store.get('ls',0.02))+0.02);syncScroll(true);showOv()};
+$('ovLh-').onclick=()=>{setLh((+store.get('lh',1.65))-0.1);syncScroll(true);showOv()};
+$('ovLh+').onclick=()=>{setLh((+store.get('lh',1.65))+0.1);syncScroll(true);showOv()};
 $('ovSlow').onclick=()=>{$('spd').value=Math.max(8,+$('spd').value-6);store.set('spd2',$('spd').value);showOv()};
 $('ovFast').onclick=()=>{$('spd').value=Math.min(200,+$('spd').value+6);store.set('spd2',$('spd').value);showOv()};
 
@@ -308,6 +397,7 @@ function stopAll(){
 
 // ---------- 语音识别 + 对齐 ----------
 function startRec(SR){
+  cmdSeen={};cmdBase=0; // 新的识别会话，累计文本从头算
   rec=new SR(); rec.lang='zh-CN'; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
   rec.onstart=()=>$('dot').classList.add('live');
   rec.onerror=e=>{ if(e.error==='not-allowed'||e.error==='service-not-allowed'){recWanted=false;$('heardTxt').textContent='麦克风/语音识别权限被拒绝：请在 设置→Safari 里允许，并在 设置→通用→键盘 打开「听写」';stopAll()} };
@@ -315,13 +405,16 @@ function startRec(SR){
   rec.onresult=ev=>{
     let txt=''; for(let i=0;i<ev.results.length;i++)txt+=ev.results[i][0].transcript;
     $('heardTxt').textContent=txt;
+    if(checkCmd(txt))return;
     onHeard(txt);
   };
   try{rec.start()}catch(e){}
 }
 function normStr(s){let o=[];for(const ch of s)if(isChar(ch))o.push(ch.toLowerCase());return o}
 function onHeard(txt){
-  const h=normStr(txt); if(h.length<2) return;
+  let h=normStr(txt);
+  if(cmdBase){ if(h.length<=cmdBase) return; h=h.slice(cmdBase) }
+  if(h.length<2) return;
   // 取最近 6 个字，在当前位置附近找最匹配的位置
   for(const L of [Math.min(6,h.length),Math.min(3,h.length)]){
     const tail=h.slice(-L);
@@ -334,8 +427,28 @@ function onHeard(txt){
       if(s>bestScore){bestScore=s;best=p}
     }
     const need=L>=6?4:L; // 6 字至少对 4 个；3 字必须全对
-    if(best>=0&&bestScore>=need&&best+1>cur){ setCur(best+1); autoPos=cur; return }
+    if(best>=0&&bestScore>=need&&best+1>cur){ setCur(best+1); autoPos=cur; jumpCand=null; return }
   }
+  // 附近对不上：可能是重读/跳读。优先从当前位置往回找最近的一处；找不到再往后找最近的一处
+  const p=findJump(h);
+  if(p<0){jumpCand=null;return}
+  // 连续两次识别结果都指向同一处才跳，避免误跳
+  if(jumpCand&&Math.abs(jumpCand.p-p)<=3){ jumpCand.n++ } else { jumpCand={p,n:1} }
+  if(jumpCand.n>=2){ setCur(p+1); autoPos=cur; jumpCand=null; toast('↺ 已跳到你重读的位置') }
+}
+let jumpCand=null;
+function matchAt(p,tail){let s=0;const L=tail.length;for(let k=0;k<L;k++){if(norm[p-k]===tail[L-1-k])s++}return s}
+function findJump(h){
+  // 先用 8 字（允许错 2 个），再用 6 字（允许错 1 个）：口误、同音字都能容忍
+  for(const [L,need] of [[8,6],[6,5]]){
+    if(h.length<L) continue;
+    const tail=h.slice(-L);
+    // 往回找：从当前位置开始向前，第一个命中的就是最近的
+    for(let p=Math.min(cur-7,norm.length-1);p>=L-1;p--){ if(matchAt(p,tail)>=need) return p }
+    // 往后找：超出对稿窗口的更远处，同样取最近的
+    for(let p=cur+71;p<norm.length;p++){ if(matchAt(p,tail)>=need) return p }
+  }
+  return -1;
 }
 
 // ---------- 防息屏 ----------

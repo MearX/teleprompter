@@ -78,9 +78,28 @@ button.on{background:#e5484d;color:#fff}
 #toast.show{opacity:1}
 #hint{margin-top:10px;font-size:13px;color:#8a8a92;line-height:1.5;display:none}
 #hint b{color:#cfcfd6}
+#wx{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.94);display:none;flex-direction:column;align-items:center;justify-content:center;padding:28px;text-align:center;gap:14px}
+#wx.show{display:flex}
+#wx h2{margin:0;font-size:22px}
+#wx p{margin:0;color:#b8b8c0;line-height:1.7;font-size:15px;max-width:320px}
+#wx b{color:#fff}
+#wx .arrow{position:absolute;top:10px;right:18px;font-size:34px;color:var(--accent)}
+#wx button{margin-top:6px}
+#a2hs{margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;color:#a8a8b0;line-height:1.7;display:none}
+#a2hs summary{cursor:pointer;color:#cfcfd6;font-size:14px}
+#a2hs b{color:#e8e8ee}
 </style>
 </head>
 <body>
+
+<div id="wx">
+  <div class="arrow">↗</div>
+  <h2>请用浏览器打开</h2>
+  <p>微信里的内置浏览器<b>不支持麦克风语音识别</b>。<br>点右上角 <b>「···」</b> → <b>「在 Safari 中打开」</b>（安卓选「在浏览器打开」）。</p>
+  <p>也可以复制链接，到 Safari 里粘贴打开。</p>
+  <button class="primary" id="wxCopy">复制链接</button>
+  <button id="wxSkip" style="background:transparent;color:#888;font-size:13px">我知道了，先看看</button>
+</div>
 
 <div id="edit">
   <h1>语音提词器<small>对着手机念，文字自动跟着滚</small></h1>
@@ -94,6 +113,10 @@ button.on{background:#e5484d;color:#fff}
     <button id="clear">清空</button>
   </div>
   <div id="hint">想去掉浏览器上下栏：点 Safari 底部的<b>「分享」→「添加到主屏幕」</b>，以后从桌面图标打开，就是真正全屏。<br>语音指令（语音跟随模式）：<b>「往上一点」</b>回看前面两行、<b>「往下一点」</b>往后跳两行、<b>「回到开头」</b>。</div>
+  <details id="a2hs">
+    <summary>📱 怎么添加到主屏幕（去掉浏览器上下栏，像 App 一样全屏）</summary>
+    <div id="a2hsBody"></div>
+  </details>
   <button class="primary go" id="go">开始提词</button>
 </div>
 
@@ -189,6 +212,27 @@ $('lsEdit').oninput=e=>setLs(e.target.value);
 $('lhEdit').oninput=e=>setLh(e.target.value);
 $('ls').oninput=e=>{setLs(e.target.value);syncScroll(true)};
 $('lh').oninput=e=>{setLh(e.target.value);syncScroll(true)};
+// 微信 / QQ 等内置浏览器不支持语音识别：提示用 Safari 打开
+(function(){
+  const ua=navigator.userAgent, inApp=/MicroMessenger|QQ\/|WeiBo|DingTalk|Feishu|Lark/i.test(ua);
+  if(inApp){
+    $('wx').classList.add('show');
+    $('wxSkip').onclick=()=>$('wx').classList.remove('show');
+    $('wxCopy').onclick=async()=>{
+      try{await navigator.clipboard.writeText(location.href.split('#')[0]);$('wxCopy').textContent='已复制，去 Safari 粘贴打开'}
+      catch(e){prompt('长按复制下面的链接：',location.href)}
+    };
+  }
+  // 添加到主屏幕的图文步骤（已是主屏幕版则不显示）
+  const standalone=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+  if(!standalone){
+    const ios=/iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    $('a2hsBody').innerHTML=ios
+      ?'1. 用 <b>Safari</b> 打开本页（别用微信/其他浏览器）<br>2. 点底部中间的 <b>分享按钮 ⬆︎</b>（方框向上箭头）<br>3. 往下滑，点 <b>「添加到主屏幕」</b>，再点右上角 <b>「添加」</b><br>4. 以后从桌面图标打开，就是<b>真正的全屏</b>，没有上下栏<br><span style="color:#8a8a92">更新后图标没变化？删掉旧图标再添加一次。</span>'
+      :'1. 用 <b>Chrome</b> 打开本页<br>2. 点右上角 <b>「⋮」</b> → <b>「添加到主屏幕」/「安装应用」</b><br>3. 以后从桌面图标打开即可全屏';
+    $('a2hs').style.display='block';
+  }
+})();
 // 提示：不是从主屏幕图标打开时显示
 if(!(window.navigator.standalone||matchMedia('(display-mode: standalone)').matches)) $('hint').style.display='block';
 $('spd').value=store.get('spd2',40);
@@ -538,6 +582,10 @@ function findJump(h){
   return -1;
 }
 
+// ---------- 离线：把页面缓存起来，没网也能打开（语音识别本身仍需联网，见说明） ----------
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+}
 // ---------- 防息屏 ----------
 let wake=null;
 async function requestWake(){try{wake=await navigator.wakeLock.request('screen')}catch(e){}}

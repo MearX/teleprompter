@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="提词器">
+<title>语音提词器</title>
+<style>
+:root{--bg:#0b0b0d;--fg:#f4f4f6;--dim:#55565c;--accent:#ffd23f;--panel:#1a1a1e;--line:#2c2c32;--fs:40px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;overscroll-behavior:none}
+button{font:inherit;color:inherit;border:0;background:var(--panel);border-radius:12px;padding:10px 16px;cursor:pointer}
+button{white-space:nowrap}
+button:active{opacity:.7}
+button.primary{background:var(--accent);color:#111;font-weight:600}
+button.on{background:#e5484d;color:#fff}
+
+/* 编辑页 */
+#edit{position:fixed;inset:0;display:flex;flex-direction:column;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+#edit h1{font-size:20px;margin:4px 0 10px}
+#edit h1 small{font-weight:400;color:#888;font-size:13px;margin-left:8px}
+#script{flex:1;width:100%;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:17px;line-height:1.7;resize:none;outline:none}
+.row{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.row label{font-size:14px;color:#aaa;display:flex;align-items:center;gap:8px}
+.row .grow{flex:1}
+#edit .go{width:100%;margin-top:12px;font-size:18px;padding:14px}
+
+/* 提词页 */
+#run{position:fixed;inset:0;display:none;flex-direction:column}
+#run.show{display:flex}
+#stage{position:relative;flex:1;overflow:hidden}
+#scroller{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 24px;scrollbar-width:none}
+#scroller::-webkit-scrollbar{display:none}
+#text{font-size:var(--fs);line-height:1.65;font-weight:600;padding:36vh 0 60vh;letter-spacing:.02em;word-break:break-all;white-space:pre-wrap}
+#text.mirror{transform:scaleX(-1)}
+#text span{color:var(--fg);transition:color .25s}
+#text span.done{color:var(--dim)}
+#text span.now{color:var(--accent)}
+#guide{position:absolute;left:0;right:0;top:34%;height:0;border-top:2px solid rgba(255,210,63,.35);pointer-events:none}
+#guide::before{content:"";position:absolute;left:6px;top:-9px;border:8px solid transparent;border-left-color:var(--accent)}
+#heard{position:absolute;left:12px;right:12px;top:max(10px,env(safe-area-inset-top));font-size:14px;color:#9aa;background:rgba(20,20,24,.82);backdrop-filter:blur(8px);border-radius:10px;padding:6px 10px;min-height:30px;display:flex;gap:8px;align-items:center;pointer-events:none}
+#dot{width:9px;height:9px;border-radius:50%;background:#555;flex:none}
+#dot.live{background:#34c759;animation:p 1.2s infinite}
+@keyframes p{50%{opacity:.3}}
+#heardTxt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left;flex:1}
+#bar{background:rgba(26,26,30,.96);border-top:1px solid var(--line);padding:10px 14px max(12px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+#bar .r{display:flex;gap:8px;align-items:center}
+#bar .seg{display:flex;background:#0f0f12;border-radius:12px;padding:3px;flex:1}
+#bar .seg button{flex:1;background:transparent;padding:8px 6px;font-size:14px;border-radius:9px}
+#bar .seg button.sel{background:#34343c}
+#bar input[type=range]{flex:1;accent-color:var(--accent)}
+#bar .lab{font-size:12px;color:#999;width:36px;flex:none}
+#bar.hide{display:none}
+#fab{position:absolute;right:12px;bottom:12px;display:none;opacity:.6}
+#bar.hide~#fab,#run.min #fab{display:block}
+:root{--bg:#000}
+#run.automode #text span.now{color:var(--fg)}
+/* 全屏：纯黑 + 只有文字 */
+#run.full #bar,#run.full #heard,#run.full #guide,#run.full #fab{display:none}
+#run.full #stage{background:#000}
+#run.full #scroller{padding-left:max(24px,env(safe-area-inset-left));padding-right:max(24px,env(safe-area-inset-right));-webkit-user-select:none;user-select:none}
+#ov{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);display:none;gap:8px;background:rgba(40,40,46,.92);backdrop-filter:blur(10px);border-radius:18px;padding:8px;z-index:9}
+#run.full #ov.show{display:flex}
+#ov button{background:#3a3a42;padding:10px 14px;font-size:15px}
+</style>
+</head>
+<body>
+
+<div id="edit">
+  <h1>语音提词器<small>对着手机念，文字自动跟着滚</small></h1>
+  <textarea id="script" placeholder="把你的口播稿粘贴到这里…"></textarea>
+  <div class="row">
+    <label>字号 <input type="range" id="fsEdit" min="24" max="72" value="40"></label>
+    <label><input type="checkbox" id="mirrorEdit"> 镜像（外接反光板）</label>
+    <span class="grow"></span>
+    <button id="clear">清空</button>
+  </div>
+  <button class="primary go" id="go">开始提词</button>
+</div>
+
+<div id="run">
+  <div id="stage">
+    <div id="scroller"><div id="text"></div></div>
+    <div id="guide"></div>
+    <div id="heard"><i id="dot"></i><span id="heardTxt">点下方「开始」</span></div>
+    <button id="fab">⚙︎</button>
+  </div>
+  <div id="bar">
+    <div class="r">
+      <div class="seg" id="modeSeg">
+        <button data-m="voice" class="sel">🎙 语音跟随</button>
+        <button data-m="auto">⏱ 定速滚动</button>
+      </div>
+    </div>
+    <div class="r">
+      <span class="lab">字号</span><input type="range" id="fs" min="24" max="72" value="40">
+      <span class="lab" id="spdLab">速度</span><input type="range" id="spd" min="8" max="200" step="2" value="40">
+    </div>
+    <div class="r">
+      <button id="back">← 编辑</button>
+      <button id="rewind">⏮ 开头</button>
+      <button id="mirror">镜像</button>
+      <button id="fullBtn">⛶ 全屏</button>
+      <button id="start" class="primary" style="flex:1">开始</button>
+    </div>
+  </div>
+  <div id="ov">
+    <button id="ovExit">✕ 退出</button>
+    <button id="ovPlay" class="primary">暂停</button>
+    <button id="ovFs-">A−</button><button id="ovFs+">A+</button>
+    <button id="ovSlow">慢</button><button id="ovFast">快</button>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const SAMPLE="大家好，今天跟大家聊一聊，怎么用手机拍出更自然的口播视频。\n\n很多人一拍视频就紧张，一看镜头就忘词。其实只要有一个提词器，让文字跟着你的语速滚动，你就可以一边看镜头，一边从容地把话说完。\n\n现在这个提词器会通过麦克风听你说话，你念到哪里，它就滚到哪里；你停下来，它也会安静地等你。试试看吧。";
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+// ---------- 状态 ----------
+let norm=[];      // 归一化后的字符
+let spans=[];     // 对应的 <span>
+let cur=0;        // 已读到的字数（下一个要读的下标）
+let mode=store.get('mode','voice');
+let running=false;
+let rec=null, recWanted=false;
+let autoPos=0;    // 定速模式的小数位置
+let lastT=0;
+
+// ---------- 编辑页 ----------
+$('script').value=store.get('script',SAMPLE);
+$('script').addEventListener('input',()=>store.set('script',$('script').value));
+$('clear').onclick=()=>{$('script').value='';store.set('script','');$('script').focus()};
+const fsInit=+store.get('fs',40);
+$('fsEdit').value=$('fs').value=fsInit; setFs(fsInit);
+$('mirrorEdit').checked=store.get('mirror','0')==='1';
+$('fsEdit').oninput=e=>setFs(+e.target.value);
+$('fs').oninput=e=>{setFs(+e.target.value);syncScroll(true)};
+function setFs(v){document.documentElement.style.setProperty('--fs',v+'px');store.set('fs',v);$('fs').value=$('fsEdit').value=v}
+$('spd').value=store.get('spd2',40);
+$('spd').oninput=e=>store.set('spd2',e.target.value);
+
+const isChar=ch=>/[\p{L}\p{N}]/u.test(ch);
+function build(){
+  const raw=$('script').value.trim();
+  const box=$('text'); box.textContent='';
+  norm=[];spans=[];
+  const frag=document.createDocumentFragment();
+  for(const ch of raw){
+    const s=document.createElement('span'); s.textContent=ch;
+    if(isChar(ch)){ s.dataset.i=norm.length; norm.push(ch.toLowerCase()); spans.push(s); }
+    frag.appendChild(s);
+  }
+  box.appendChild(frag);
+  box.classList.toggle('mirror',store.get('mirror','0')==='1');
+  cur=0;autoPos=0;paint(0,true);
+  $('scroller').scrollTop=0; scrollNow=0;
+}
+
+$('go').onclick=()=>{
+  store.set('mirror',$('mirrorEdit').checked?'1':'0');
+  if(!$('script').value.trim()) return;
+  $('edit').style.display='none'; $('run').classList.add('show');
+  build(); setMode(mode); requestWake();
+};
+$('back').onclick=()=>{stopAll();exitFull();$('run').classList.remove('show');$('edit').style.display='flex'};
+$('rewind').onclick=()=>{jumpTo(0)};
+$('mirror').onclick=()=>{const m=store.get('mirror','0')==='1'?'0':'1';store.set('mirror',m);$('mirrorEdit').checked=m==='1';$('text').classList.toggle('mirror',m==='1')};
+
+// ---------- 高亮与滚动 ----------
+let painted=0;
+function paint(n,force){
+  if(force){spans.forEach(s=>s.className='');painted=0}
+  if(n>painted){for(let i=painted;i<n&&i<spans.length;i++)spans[i].className='done'}
+  else if(n<painted){for(let i=n;i<painted&&i<spans.length;i++)spans[i].className=''}
+  painted=n;
+  spans.forEach&&0;
+  if(spans[n]){ if(paint.prev&&paint.prev!==spans[n]&&paint.prev.className==='now')paint.prev.className='';spans[n].className='now';paint.prev=spans[n]}
+}
+let scrollNow=0, scrollTarget=0;
+function targetFor(pos){
+  const sc=$('scroller'); const i=Math.min(Math.max(Math.floor(pos),0),spans.length-1);
+  const s=spans[i]; if(!s) return 0;
+  const frac=pos-i; // 小数部分，让定速滚动平滑
+  const nxt=spans[i+1];
+  let y=s.offsetTop;
+  if(nxt&&frac>0) y+=(nxt.offsetTop-s.offsetTop)*frac;
+  return y-sc.clientHeight*0.34+ (s.offsetHeight/2);
+}
+function syncScroll(snap){
+  scrollTarget=Math.max(0,targetFor(cur));
+  if(snap){scrollNow=scrollTarget;$('scroller').scrollTop=scrollNow}
+}
+function setCur(n){
+  n=Math.max(0,Math.min(n,spans.length));
+  cur=n; paint(n); scrollTarget=Math.max(0,targetFor(cur));
+}
+function jumpTo(n){
+  setCur(n);autoPos=n;syncScroll(mode==='auto');
+}
+// 点击：全屏时呼出/隐藏控制条；非全屏时点文字 → 从这里开始
+$('scroller').addEventListener('click',e=>{
+  if($('run').classList.contains('full')){toggleOv();return}
+  const t=e.target.closest('#text span'); if(!t) return;
+  let i=t.dataset.i; if(i==null){ // 点到标点：取最近的下一个字
+    let n=t.nextElementSibling; while(n&&n.dataset.i==null)n=n.nextElementSibling;
+    i=n?n.dataset.i:spans.length-1;
+  }
+  jumpTo(+i);
+});
+// 用户手动拖动时，暂时停止自动吸附
+let touching=false,touchT=0;
+$('scroller').addEventListener('touchstart',()=>{touching=true});
+$('scroller').addEventListener('touchend',()=>{touching=false;touchT=performance.now();scrollNow=$('scroller').scrollTop});
+$('scroller').addEventListener('wheel',()=>{touchT=performance.now();scrollNow=$('scroller').scrollTop},{passive:true});
+
+function frame(t){
+  const dt=Math.min((t-lastT)/1000,0.1);lastT=t;
+  if(running&&mode==='auto'){
+    // 匀速：按像素/秒直接推进滚动位置，不再按行跳
+    const sc=$('scroller');
+    if(touching){scrollNow=sc.scrollTop}
+    else{
+      scrollNow+=(+$('spd').value)*dt;
+      sc.scrollTop=scrollNow;
+      curFromScroll();
+      if(cur>=spans.length-1)stopAll();
+    }
+    $('heardTxt').textContent=`匀速滚动 ${$('spd').value} 像素/秒`;
+  } else if(mode==='voice'&&!touching&&t-touchT>1500){
+    const sc=$('scroller');
+    scrollNow+=(scrollTarget-scrollNow)*0.07;
+    if(Math.abs(scrollTarget-scrollNow)<0.3)scrollNow=scrollTarget;
+    sc.scrollTop=scrollNow;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- 模式 ----------
+// 定速模式下，根据滚动位置算出当前读到哪（黄线所在的那一行）
+function curFromScroll(){
+  const sc=$('scroller'); const y=sc.scrollTop+sc.clientHeight*0.34;
+  let lo=0,hi=spans.length-1;
+  while(lo<hi){const m=(lo+hi)>>1;const s=spans[m]; if(s.offsetTop+s.offsetHeight/2>=y)hi=m;else lo=m+1}
+  if(lo!==cur){cur=lo;autoPos=lo;paint(lo)}
+}
+// ---------- 全屏 ----------
+let ovTimer=0;
+function showOv(){$('ov').classList.add('show');clearTimeout(ovTimer);ovTimer=setTimeout(()=>$('ov').classList.remove('show'),4000)}
+function toggleOv(){ $('ov').classList.contains('show')?$('ov').classList.remove('show'):showOv() }
+function enterFull(){
+  $('run').classList.add('full'); $('ov').classList.remove('show');
+  try{const el=document.documentElement;const f=el.requestFullscreen||el.webkitRequestFullscreen;if(f)Promise.resolve(f.call(el)).catch(()=>{})}catch(e){}
+  try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('any').catch(()=>{})}catch(e){}
+  setTimeout(()=>syncScroll(true),50);
+}
+function exitFull(){
+  $('run').classList.remove('full'); $('ov').classList.remove('show');
+  try{if(document.fullscreenElement||document.webkitFullscreenElement){(document.exitFullscreen||document.webkitExitFullscreen).call(document)}}catch(e){}
+  setTimeout(()=>syncScroll(true),50);
+}
+function onFsChange(){ if(!(document.fullscreenElement||document.webkitFullscreenElement)&&$('run').classList.contains('full')&&fsApiUsed){exitFull()} }
+let fsApiUsed=false;
+document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)fsApiUsed=true;onFsChange()});
+document.addEventListener('webkitfullscreenchange',()=>{if(document.webkitFullscreenElement)fsApiUsed=true;onFsChange()});
+$('fullBtn').onclick=enterFull;
+$('ovExit').onclick=exitFull;
+$('ovPlay').onclick=()=>{running?stopAll():startAll();showOv()};
+$('ovFs-').onclick=()=>{setFs(Math.max(24,(+store.get('fs',40))-4));syncScroll(true);showOv()};
+$('ovFs+').onclick=()=>{setFs(Math.min(72,(+store.get('fs',40))+4));syncScroll(true);showOv()};
+$('ovSlow').onclick=()=>{$('spd').value=Math.max(8,+$('spd').value-6);store.set('spd2',$('spd').value);showOv()};
+$('ovFast').onclick=()=>{$('spd').value=Math.min(200,+$('spd').value+6);store.set('spd2',$('spd').value);showOv()};
+
+function setMode(m){
+  stopAll(); mode=m; store.set('mode',m);
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('sel',b.dataset.m===m));
+  $('spd').style.display=$('spdLab').style.display=m==='auto'?'':'none';
+  $('heardTxt').textContent=m==='voice'?'点下方「开始」，然后开口念稿':'点「开始」按速度匀速滚动';
+  $('run').classList.toggle('automode',m==='auto');
+  $('ovSlow').style.display=$('ovFast').style.display=m==='auto'?'':'none';
+  autoPos=cur; syncScroll(m==='auto');
+}
+document.querySelectorAll('#modeSeg button').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
+
+$('start').onclick=()=>{ running?stopAll():startAll() };
+function startAll(){
+  if(mode==='voice'){
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){$('heardTxt').textContent='此浏览器不支持语音识别，请用 Safari，或切到「定速滚动」';return}
+    if(!window.isSecureContext){$('heardTxt').textContent='需要 https 或 localhost 才能用麦克风（见说明）';return}
+    recWanted=true; startRec(SR);
+  }
+  running=true; autoPos=cur; scrollNow=$('scroller').scrollTop;
+  $('start').textContent='暂停'; $('start').classList.add('on'); $('start').classList.remove('primary');
+  $('ovPlay').textContent='暂停';
+  if(!$('run').classList.contains('full')) enterFull();
+}
+function stopAll(){
+  running=false; recWanted=false;
+  try{rec&&rec.abort()}catch(e){} rec=null;
+  $('dot').classList.remove('live');
+  $('start').textContent='开始'; $('start').classList.remove('on'); $('start').classList.add('primary');
+  $('ovPlay').textContent='继续';
+}
+
+// ---------- 语音识别 + 对齐 ----------
+function startRec(SR){
+  rec=new SR(); rec.lang='zh-CN'; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
+  rec.onstart=()=>$('dot').classList.add('live');
+  rec.onerror=e=>{ if(e.error==='not-allowed'||e.error==='service-not-allowed'){recWanted=false;$('heardTxt').textContent='麦克风/语音识别权限被拒绝：请在 设置→Safari 里允许，并在 设置→通用→键盘 打开「听写」';stopAll()} };
+  rec.onend=()=>{ $('dot').classList.remove('live'); if(recWanted){ setTimeout(()=>{ if(recWanted){try{startRec(SR)}catch(e){}} },200) } };
+  rec.onresult=ev=>{
+    let txt=''; for(let i=0;i<ev.results.length;i++)txt+=ev.results[i][0].transcript;
+    $('heardTxt').textContent=txt;
+    onHeard(txt);
+  };
+  try{rec.start()}catch(e){}
+}
+function normStr(s){let o=[];for(const ch of s)if(isChar(ch))o.push(ch.toLowerCase());return o}
+function onHeard(txt){
+  const h=normStr(txt); if(h.length<2) return;
+  // 取最近 6 个字，在当前位置附近找最匹配的位置
+  for(const L of [Math.min(6,h.length),Math.min(3,h.length)]){
+    const tail=h.slice(-L);
+    const lo=Math.max(L-1,cur-6), hi=Math.min(norm.length-1,cur+70);
+    let best=-1,bestScore=0;
+    for(let p=lo;p<=hi;p++){
+      let s=0;
+      for(let k=0;k<L;k++){ if(norm[p-k]===tail[L-1-k]) s+= (k===0?1.3:1) }
+      s-=Math.abs(p+1-(cur+L))*0.02; // 偏好离当前位置近
+      if(s>bestScore){bestScore=s;best=p}
+    }
+    const need=L>=6?4:L; // 6 字至少对 4 个；3 字必须全对
+    if(best>=0&&bestScore>=need&&best+1>cur){ setCur(best+1); autoPos=cur; return }
+  }
+}
+
+// ---------- 防息屏 ----------
+let wake=null;
+async function requestWake(){try{wake=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&$('run').classList.contains('show'))requestWake()});
+</script>
+</body>
+</html>

@@ -42,7 +42,7 @@ button.on{background:#e5484d;color:#fff}
 #text .gap{height:calc(var(--fs) * var(--lh,1.65) * .5)}
 #text span{color:var(--fg);transition:color .25s}
 #text span.done{color:var(--dim)}
-#text span.now{color:var(--accent)}
+#text span.now{color:var(--fg)}
 #guide{position:absolute;left:0;right:0;top:34%;height:0;border-top:2px solid rgba(255,210,63,.35);pointer-events:none}
 #guide::before{content:"";position:absolute;left:6px;top:-9px;border:8px solid transparent;border-left-color:var(--accent)}
 #heard{position:absolute;left:12px;right:12px;top:max(10px,env(safe-area-inset-top));font-size:14px;color:#9aa;background:rgba(20,20,24,.82);backdrop-filter:blur(8px);border-radius:10px;padding:6px 10px;min-height:30px;display:flex;gap:8px;align-items:center;pointer-events:none}
@@ -111,6 +111,12 @@ button.on{background:#e5484d;color:#fff}
         <button data-m="auto">⏱ 定速滚动</button>
       </div>
     </div>
+    <div class="r" id="sensRow">
+      <span class="lab">识别</span>
+      <div class="seg" id="sensSeg">
+        <button data-s="flex">灵活</button><button data-s="bal" class="sel">均衡</button><button data-s="strict">严谨</button>
+      </div>
+    </div>
     <div class="r">
       <span class="lab">字号</span><input type="range" id="fs" min="24" max="120" value="40">
       <span class="lab">字距</span><input type="range" id="ls" min="-0.08" max="0.3" step="0.01" value="0.02">
@@ -133,6 +139,7 @@ button.on{background:#e5484d;color:#fff}
     <button id="ovFs-">A−</button><button id="ovFs+">A+</button>
     <button id="ovLs-">字距−</button><button id="ovLs+">字距+</button>
     <button id="ovLh-">行距−</button><button id="ovLh+">行距+</button>
+    <button id="ovMirror">镜像</button><button id="ovSens">识别：均衡</button>
     <button id="ovSlow">慢</button><button id="ovFast">快</button>
   </div>
   <div id="toast"></div>
@@ -154,6 +161,14 @@ let autoPos=0;    // 定速模式的小数位置
 let lastT=0;
 // 语速跟随：vpos=屏幕上平滑移动的“虚拟朗读位置”，anchor=语音识别确认的位置
 let vpos=0, anchor=0, rate=+store.get('rate',4.5)||4.5; // rate：字/秒，会自学习并记住
+// 识别精度：灵活（更松，容易跟上）/ 均衡 / 严谨（逐字对稿，宁可慢不乱跳）
+const SENS={
+  flex:  {name:'灵活',win:[6,110],tails:[[6,3],[4,3],[3,2]],jump:[[6,4],[5,3]],confirm:1,ahead:2.0},
+  bal:   {name:'均衡',win:[6,70], tails:[[6,4],[3,3]],      jump:[[8,6],[6,5]],confirm:2,ahead:1.4},
+  strict:{name:'严谨',win:[3,35], tails:[[8,7],[5,5]],      jump:[[10,9],[8,8]],confirm:3,ahead:0.9},
+};
+let sens=store.get('sens','bal'); if(!SENS[sens])sens='bal';
+let jumpCand=null, free=false; // free：已确认过一次识别后，才允许自由跟随滚动（指令/拖动/跳转后先等识别）
 let hist=[], lastGrowT=0, prevHLen=0, hold=0, pz=[];
 
 // ---------- 编辑页 ----------
@@ -213,36 +228,46 @@ $('go').onclick=()=>{
 };
 $('back').onclick=()=>{stopAll();exitFull();$('run').classList.remove('show');$('edit').style.display='flex'};
 $('rewind').onclick=()=>{jumpTo(0)};
-$('mirror').onclick=()=>{const m=store.get('mirror','0')==='1'?'0':'1';store.set('mirror',m);$('mirrorEdit').checked=m==='1';$('text').classList.toggle('mirror',m==='1')};
+$('mirror').onclick=()=>toggleMirror();
 
 // ---------- 高亮与滚动 ----------
-let painted=0, punct=[];
+let punct=[], pS=-1, pE=-1;
+// 以“视觉上的一行”为单位：读过的行变暗，当前这一行高亮，不再精确到字
+function rowOf(i){
+  const top=spans[i].offsetTop; let s=i,e=i,g=0;
+  while(s>0&&g++<80&&spans[s-1].offsetTop===top)s--;
+  g=0; while(e<spans.length-1&&g++<80&&spans[e+1].offsetTop===top)e++;
+  return [s,e];
+}
 function paint(n,force){
-  if(force){spans.forEach(s=>s.className='');punct.forEach(s=>s.className='');painted=0}
-  if(n>painted){for(let i=painted;i<n&&i<spans.length;i++)spans[i].className='done'}
-  else if(n<painted){for(let i=n;i<painted&&i<spans.length;i++)spans[i].className=''}
-  painted=n;
-  // 标点和文字一样：读过就变暗
-  for(const p of punct){ p.className=(n>0&&+p.dataset.n<=n)?'done':'' }
-  if(spans[n]){ if(paint.prev&&paint.prev!==spans[n]&&paint.prev.className==='now')paint.prev.className='';spans[n].className='now';paint.prev=spans[n]}
+  if(!spans.length)return;
+  if(force){spans.forEach(x=>x.className='');punct.forEach(x=>x.className='');pS=pE=-1}
+  const s2=n>=spans.length?[spans.length,spans.length-1]:rowOf(n), s=s2[0], e=s2[1];
+  if(!force&&s===pS&&e===pE)return;
+  const from=pS<0?0:Math.min(pS,s), to=pS<0?spans.length-1:Math.max(pE,e);
+  for(let i=from;i<=to&&i<spans.length;i++)spans[i].className=i<s?'done':(i<=e?'now':'');
+  for(const x of punct){ x.className=(+x.dataset.n<=s&&s>0)?'done':'' }
+  pS=s;pE=e;
 }
 let scrollNow=0, scrollTarget=0;
+// 像素级位置：在当前这一行内，随读到的字数按比例连续地往下走，到行尾时刚好走完一行的高度
 function targetFor(pos){
-  const sc=$('scroller'); const i=Math.min(Math.max(Math.floor(pos),0),spans.length-1);
-  const s=spans[i]; if(!s) return 0;
-  const frac=pos-i; // 小数部分，让定速滚动平滑
-  const nxt=spans[i+1];
-  let y=s.offsetTop;
-  if(nxt&&frac>0) y+=(nxt.offsetTop-s.offsetTop)*frac;
-  return y-sc.clientHeight*0.34+ (s.offsetHeight/2);
+  const sc=$('scroller'); if(!spans.length) return 0;
+  const p=Math.min(Math.max(pos,0),spans.length-0.001), i=Math.floor(p);
+  const [rs,re]=rowOf(i);
+  const y0=spans[rs].offsetTop, nx=spans[re+1];
+  const y1=nx?nx.offsetTop:y0+spans[rs].offsetHeight;
+  const f=Math.min(1,Math.max(0,(p-rs)/(re+1-rs)));
+  return y0+(y1-y0)*f-sc.clientHeight*0.34+spans[rs].offsetHeight/2;
 }
 function syncScroll(snap){
-  scrollTarget=Math.max(0,targetFor(cur));
+  paint(cur,true);
+  scrollTarget=Math.max(0,targetFor(mode==='voice'?vpos:cur));
   if(snap){scrollNow=scrollTarget;setScroll(scrollNow)}
 }
 function setCur(n){
   n=Math.max(0,Math.min(n,spans.length));
-  cur=n; vpos=n; anchor=n; hist=[]; hold=0; paint(n); scrollTarget=Math.max(0,targetFor(cur));
+  cur=n; vpos=n; anchor=n; hist=[]; hold=0; free=false; paint(n); scrollTarget=Math.max(0,targetFor(cur));
 }
 function jumpTo(n){
   setCur(n);autoPos=n;syncScroll(mode==='auto');
@@ -277,7 +302,7 @@ $('scroller').addEventListener('scroll',()=>{
 });
 
 function frame(t){
-  const dt=Math.min((t-lastT)/1000,0.1);lastT=t;
+  const dt=Math.max(0,Math.min((t-lastT)/1000,0.1));lastT=t;
   if(running&&mode==='auto'){
     // 匀速：按像素/秒直接推进滚动位置，不再按行跳
     const sc=$('scroller');
@@ -294,14 +319,14 @@ function frame(t){
       // 语速跟随：说话期间，按估计的语速让位置持续往前走；识别结果只用来校准（拉回/追上），不再靠“突然跳”
       const now=performance.now(), prevV=vpos;
       const speaking=now-lastGrowT<1200;
-      if(speaking){
+      if(speaking&&free){
         if(hold>0)hold-=dt;
         else{
           const b=Math.floor(vpos); vpos+=rate*dt; const a=Math.floor(vpos);
           if(a>b){ for(let k=b+1;k<=a;k++){ if(pz[k-1]&&k>anchor){vpos=k;hold=pz[k-1];break} } } // 标点处略作停顿
         }
       }
-      const maxAhead=Math.max(5,rate*1.4);          // 最多比识别结果超前约 1.4 秒
+      const maxAhead=Math.max(5,rate*SENS[sens].ahead);          // 最多比识别结果超前约 1.4 秒
       if(vpos>anchor+maxAhead)vpos=anchor+maxAhead;
       if(vpos<anchor){const gap=anchor-vpos; vpos+=Math.min(gap,Math.max(rate*1.6,Math.min(gap*2.5,70))*dt)} // 落后了：加速追上，但仍是连续滚动
       vpos=Math.min(vpos,spans.length);
@@ -327,7 +352,7 @@ function indexAtY(y){ // 第一个“中心线在 y 之下”的字
 }
 function curFromScroll(){
   const sc=$('scroller'); const lo=indexAtY(sc.scrollTop+sc.clientHeight*0.34);
-  if(lo!==cur){cur=lo;autoPos=lo;vpos=lo;anchor=lo;hist=[];hold=0;paint(lo)}
+  if(lo!==cur){cur=lo;autoPos=lo;vpos=lo;anchor=lo;hist=[];hold=0;free=false;paint(lo)}
 }
 // ---------- 语音指令：整体上/下移若干行 ----------
 let toastT=0;
@@ -387,6 +412,18 @@ let fsApiUsed=false;
 document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)fsApiUsed=true;onFsChange()});
 document.addEventListener('webkitfullscreenchange',()=>{if(document.webkitFullscreenElement)fsApiUsed=true;onFsChange()});
 $('fullBtn').onclick=enterFull;
+function toggleMirror(){const m=store.get('mirror','0')==='1'?'0':'1';store.set('mirror',m);$('mirrorEdit').checked=m==='1';$('text').classList.toggle('mirror',m==='1');return m}
+$('ovMirror').onclick=()=>{const m=toggleMirror();toast(m==='1'?'镜像：开':'镜像：关');showOv()};
+function setSens(k,quiet){
+  sens=k; store.set('sens',k);
+  document.querySelectorAll('#sensSeg button').forEach(b=>b.classList.toggle('sel',b.dataset.s===k));
+  $('ovSens').textContent='识别：'+SENS[k].name;
+  if(!quiet)toast('识别精度：'+SENS[k].name);
+  jumpCand=null;
+}
+document.querySelectorAll('#sensSeg button').forEach(b=>b.onclick=()=>setSens(b.dataset.s));
+$('ovSens').onclick=()=>{const ks=Object.keys(SENS);setSens(ks[(ks.indexOf(sens)+1)%ks.length]);showOv()};
+setSens(sens,true);
 $('ovExit').onclick=exitFull;
 $('ovPlay').onclick=()=>{running?stopAll():startAll();showOv()};
 $('ovFs-').onclick=()=>{setFs(Math.max(24,(+store.get('fs',40))-4));syncScroll(true);showOv()};
@@ -405,6 +442,7 @@ function setMode(m){
   $('heardTxt').textContent=m==='voice'?'点下方「开始」，然后开口念稿':'点「开始」按速度匀速滚动';
   $('run').classList.toggle('automode',m==='auto');
   $('ovSlow').style.display=$('ovFast').style.display=m==='auto'?'':'none';
+  $('sensRow').style.display=$('ovSens').style.display=m==='voice'?'':'none';
   autoPos=cur; syncScroll(m==='auto');
 }
 document.querySelectorAll('#modeSeg button').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
@@ -417,7 +455,7 @@ function startAll(){
     if(!window.isSecureContext){$('heardTxt').textContent='需要 https 或 localhost 才能用麦克风（见说明）';return}
     recWanted=true; startRec(SR);
   }
-  running=true; autoPos=cur; vpos=anchor=cur; hist=[]; hold=0; lastGrowT=0; scrollNow=$('scroller').scrollTop;
+  running=true; autoPos=cur; vpos=anchor=cur; hist=[]; hold=0; lastGrowT=0; free=false; scrollNow=$('scroller').scrollTop;
   $('start').textContent='暂停'; $('start').classList.add('on'); $('start').classList.remove('primary');
   $('ovPlay').textContent='暂停';
   if(!$('run').classList.contains('full')) enterFull();
@@ -450,11 +488,15 @@ function onHeard(txt){
   let h=normStr(txt);
   if(h.length>prevHLen)lastGrowT=performance.now(); prevHLen=h.length; // 有新内容 = 正在说话
   if(cmdBase){ if(h.length<=cmdBase) return; h=h.slice(cmdBase) }
+  h=[...h.join('').replace(ZAIre,'')]; // 口头习惯“再往上一点”不参与对稿
   if(h.length<2) return;
-  // 取最近 6 个字，在当前位置附近找最匹配的位置
-  for(const L of [Math.min(6,h.length),Math.min(3,h.length)]){
+  const C=SENS[sens];
+  // 取最近几个字，在当前位置附近找最匹配的位置（窗口、字数、命中数由识别精度决定）
+  for(const [Lmax,need] of C.tails){
+    const L=Math.min(Lmax,h.length); if(L<2)continue;
+    const nd=L>=Lmax?need:L; // 听到的字数不够时，要求全部命中
     const tail=h.slice(-L);
-    const lo=Math.max(L-1,anchor-6), hi=Math.min(norm.length-1,anchor+70);
+    const lo=Math.max(L-1,anchor-C.win[0]), hi=Math.min(norm.length-1,anchor+C.win[1]);
     let best=-1,bestScore=0;
     for(let p=lo;p<=hi;p++){
       let s=0;
@@ -462,17 +504,15 @@ function onHeard(txt){
       s-=Math.abs(p+1-(anchor+L))*0.02; // 偏好离当前位置近
       if(s>bestScore){bestScore=s;best=p}
     }
-    const need=L>=6?4:L; // 6 字至少对 4 个；3 字必须全对
-    if(best>=0&&bestScore>=need){ if(best+1>anchor)advance(best+1); jumpCand=null; return }
+    if(best>=0&&bestScore>=nd){ if(best+1>anchor)advance(best+1); jumpCand=null; return }
   }
   // 附近对不上：可能是重读/跳读。优先从当前位置往回找最近的一处；找不到再往后找最近的一处
   const p=findJump(h);
   if(p<0){jumpCand=null;return}
   // 连续两次识别结果都指向同一处才跳，避免误跳
   if(jumpCand&&Math.abs(jumpCand.p-p)<=3){ jumpCand.n++ } else { jumpCand={p,n:1} }
-  if(jumpCand.n>=2){ setCur(p+1); autoPos=cur; jumpCand=null; toast('↺ 已跳到你重读的位置') }
+  if(jumpCand.n>=C.confirm){ setCur(p+1); autoPos=cur; jumpCand=null; toast('↺ 已跳到你重读的位置') }
 }
-let jumpCand=null;
 // 识别确认到第 n 个字：记录时间点，估计语速（只统计连续说话的片段），并把位置交给平滑追赶
 function advance(n){
   const now=performance.now();
@@ -480,19 +520,20 @@ function advance(n){
   let dn=0,dtt=0;
   for(let i=1;i<hist.length;i++){const d=(hist[i][0]-hist[i-1][0])/1000; if(d<2.2&&hist[i][1]>=hist[i-1][1]&&hist[i][1]-hist[i-1][1]<=15){dn+=hist[i][1]-hist[i-1][1];dtt+=d}}
   if(dtt>=1.5&&dn>=4){rate=rate*0.6+Math.min(9,Math.max(2,dn/dtt))*0.4; store.set('rate',rate.toFixed(2))}
-  anchor=n; lastGrowT=now;
+  anchor=n; lastGrowT=now; free=true;
   if(vpos<=n)hold=0;
 }
 function matchAt(p,tail){let s=0;const L=tail.length;for(let k=0;k<L;k++){if(norm[p-k]===tail[L-1-k])s++}return s}
 function findJump(h){
   // 先用 8 字（允许错 2 个），再用 6 字（允许错 1 个）：口误、同音字都能容忍
-  for(const [L,need] of [[8,6],[6,5]]){
+  const C=SENS[sens];
+  for(const [L,need] of C.jump){
     if(h.length<L) continue;
     const tail=h.slice(-L);
     // 往回找：从当前位置开始向前，第一个命中的就是最近的
-    for(let p=Math.min(anchor-7,norm.length-1);p>=L-1;p--){ if(matchAt(p,tail)>=need) return p }
+    for(let p=Math.min(anchor-C.win[0]-1,norm.length-1);p>=L-1;p--){ if(matchAt(p,tail)>=need) return p }
     // 往后找：超出对稿窗口的更远处，同样取最近的
-    for(let p=anchor+71;p<norm.length;p++){ if(matchAt(p,tail)>=need) return p }
+    for(let p=anchor+C.win[1]+1;p<norm.length;p++){ if(matchAt(p,tail)>=need) return p }
   }
   return -1;
 }

@@ -37,13 +37,13 @@ button.on{background:#e5484d;color:#fff}
 #stage{position:relative;flex:1;overflow:hidden}
 #scroller{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 24px;scrollbar-width:none}
 #scroller::-webkit-scrollbar{display:none}
-#text{font-size:var(--fs);line-height:var(--lh,1.65);font-weight:600;padding:36vh 0 60vh;letter-spacing:var(--ls,.02em);word-break:break-all;white-space:pre-wrap}
+#text{font-size:var(--fs);line-height:var(--lh,1.65);font-weight:600;padding:calc(var(--rl,34)*1vh + 2vh) 0 calc(100vh - var(--rl,34)*1vh);letter-spacing:var(--ls,.02em);word-break:break-all;white-space:pre-wrap}
 #text.mirror{transform:scaleX(-1)}
 #text .gap{height:calc(var(--fs) * var(--lh,1.65) * .5)}
 #text span{color:var(--fg);transition:color .25s}
 #text span.done{color:var(--dim)}
 #text span.now{color:var(--fg)}
-#guide{position:absolute;left:0;right:0;top:34%;height:0;border-top:2px solid rgba(255,210,63,.35);pointer-events:none}
+#guide{position:absolute;left:0;right:0;top:calc(var(--rl,34)*1%);height:0;border-top:2px solid rgba(255,210,63,.35);pointer-events:none}
 #guide::before{content:"";position:absolute;left:6px;top:-9px;border:8px solid transparent;border-left-color:var(--accent)}
 #heard{position:absolute;left:12px;right:12px;top:max(10px,env(safe-area-inset-top));font-size:14px;color:#9aa;background:rgba(20,20,24,.82);backdrop-filter:blur(8px);border-radius:10px;padding:6px 10px;min-height:30px;display:flex;gap:8px;align-items:center;pointer-events:none}
 #dot{width:9px;height:9px;border-radius:50%;background:#555;flex:none}
@@ -56,7 +56,7 @@ button.on{background:#e5484d;color:#fff}
 #bar .seg button{flex:1;background:transparent;padding:8px 6px;font-size:14px;border-radius:9px}
 #bar .seg button.sel{background:#34343c}
 #bar input[type=range]{flex:1;accent-color:var(--accent)}
-#bar .lab{font-size:12px;color:#999;width:36px;flex:none}
+#bar .lab{font-size:12px;color:#999;min-width:36px;white-space:nowrap;flex:none}
 #bar.hide{display:none}
 #bar .r{min-width:0}
 #bar input[type=range]{min-width:0;width:0}
@@ -73,7 +73,9 @@ button.on{background:#e5484d;color:#fff}
 #ov{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);display:none;gap:8px;background:rgba(40,40,46,.92);backdrop-filter:blur(10px);border-radius:18px;padding:8px;z-index:9}
 #run.full #ov.show{display:flex}
 #ov button{background:#3a3a42;padding:10px 14px;font-size:15px}
-#ov{flex-wrap:wrap;justify-content:center;max-width:94vw}
+#ov{flex-wrap:wrap;justify-content:center;width:max-content;max-width:94vw;box-sizing:border-box}
+#ov button.primary{background:var(--accent);color:#111}
+@media(max-width:600px){#ov{gap:6px}#ov button{padding:9px 10px;font-size:14px}}
 #toast{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(60,60,66,.9);color:#fff;font-size:15px;padding:8px 16px;border-radius:20px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:20}
 #toast.show{opacity:1}
 #hint{margin-top:10px;font-size:13px;color:#8a8a92;line-height:1.5;display:none}
@@ -109,10 +111,11 @@ button.on{background:#e5484d;color:#fff}
     <label>字距 <input type="range" id="lsEdit" min="-0.08" max="0.3" step="0.01" value="0.02"></label>
     <label>行距 <input type="range" id="lhEdit" min="0.9" max="2.6" step="0.05" value="1.65"></label>
     <label><input type="checkbox" id="mirrorEdit"> 镜像（外接反光板）</label>
+    <label><input type="checkbox" id="noteEdit"> 隐藏括号备注</label>
     <span class="grow"></span>
     <button id="clear">清空</button>
   </div>
-  <div id="hint">想去掉浏览器上下栏：点 Safari 底部的<b>「分享」→「添加到主屏幕」</b>，以后从桌面图标打开，就是真正全屏。<br>语音指令（语音跟随模式）：<b>「往上一点」</b>回看前面两行、<b>「往下一点」</b>往后跳两行、<b>「回到开头」</b>。</div>
+  <div id="hint">想去掉浏览器上下栏：点 Safari 底部的<b>「分享」→「添加到主屏幕」</b>，以后从桌面图标打开，就是真正全屏。<br>语音指令（语音跟随模式）：<b>「往上一点」</b>回看前面两行、<b>「往下一点」</b>往后跳两行、<b>「上一句」「下一句」「这句重来」</b>、<b>「暂停」「继续」</b>、<b>「回到开头」</b>。</div>
   <details id="a2hs">
     <summary>📱 怎么添加到主屏幕（去掉浏览器上下栏，像 App 一样全屏）</summary>
     <div id="a2hsBody"></div>
@@ -149,6 +152,9 @@ button.on{background:#e5484d;color:#fff}
       <span class="lab" id="spdLab">速度</span><input type="range" id="spd" min="8" max="200" step="2" value="40">
     </div>
     <div class="r">
+      <span class="lab">阅读线</span><input type="range" id="rl" min="10" max="70" step="1" value="34">
+    </div>
+    <div class="r">
       <button id="back">← 编辑</button>
       <button id="rewind">⏮ 开头</button>
       <button id="mirror">镜像</button>
@@ -162,6 +168,7 @@ button.on{background:#e5484d;color:#fff}
     <button id="ovFs-">A−</button><button id="ovFs+">A+</button>
     <button id="ovLs-">字距−</button><button id="ovLs+">字距+</button>
     <button id="ovLh-">行距−</button><button id="ovLh+">行距+</button>
+    <button id="ovRl-">阅读线↑</button><button id="ovRl+">阅读线↓</button>
     <button id="ovMirror">镜像</button><button id="ovSens">识别：均衡</button>
     <button id="ovSlow">慢</button><button id="ovFast">快</button>
   </div>
@@ -214,12 +221,19 @@ $('clear').onclick=()=>{$('script').value='';store.set('script','');$('script').
 const fsInit=+store.get('fs',40);
 $('fsEdit').value=$('fs').value=fsInit; setFs(fsInit);
 $('mirrorEdit').checked=store.get('mirror','0')==='1';
+$('noteEdit').checked=store.get('note','1')==='1';
+$('noteEdit').onchange=e=>store.set('note',e.target.checked?'1':'0');
 $('fsEdit').oninput=e=>setFs(+e.target.value);
 $('fs').oninput=e=>{setFs(+e.target.value);syncScroll(true)};
 function setFs(v){document.documentElement.style.setProperty('--fs',v+'px');store.set('fs',v);$('fs').value=$('fsEdit').value=v}
 // 字距 / 行距
 function setLs(v){v=Math.min(0.3,Math.max(-0.08,+(+v).toFixed(2)));document.documentElement.style.setProperty('--ls',v+'em');store.set('ls',v);$('ls').value=$('lsEdit').value=v}
 function setLh(v){v=Math.min(2.6,Math.max(0.9,+(+v).toFixed(2)));document.documentElement.style.setProperty('--lh',v);store.set('lh',v);$('lh').value=$('lhEdit').value=v}
+// 阅读线：正在念的那一行停在屏幕高度的百分之几
+let RL=.34;
+function setRl(v){v=Math.min(70,Math.max(10,Math.round(+v)||34));RL=v/100;document.documentElement.style.setProperty('--rl',v);store.set('rl',v);$('rl').value=v}
+setRl(store.get('rl',34));
+$('rl').oninput=e=>{setRl(e.target.value);syncScroll(true)};
 setLs(store.get('ls',0.02)); setLh(store.get('lh',1.65));
 $('lsEdit').oninput=e=>setLs(e.target.value);
 $('lhEdit').oninput=e=>setLh(e.target.value);
@@ -252,8 +266,17 @@ $('spd').value=store.get('spd2',40);
 $('spd').oninput=e=>store.set('spd2',e.target.value);
 
 const isChar=ch=>/[\p{L}\p{N}]/u.test(ch);
+// 去掉（看镜头）【放慢】[图片] 这类拍摄备注：不显示，也不参与对稿；原稿不动
+function stripNotes(line){
+  let p; do{p=line; line=line.replace(/（[^（）()]*[）)]|\([^（）()]*[）)]|【[^【】]*】|\[[^\[\]]*\]/g,'')}while(line!==p);
+  return line;
+}
+let sentStart=[]; // 每句话第一个字的下标，给“上一句 / 这句重来”用
 function build(){
-  const raw=$('script').value.trim();
+  let raw=$('script').value.trim();
+  if($('noteEdit').checked){
+    raw=raw.split('\n').map(l=>{const t=stripNotes(l); return t!==l&&![...t].some(isChar)?null:t}).filter(l=>l!==null).join('\n').trim();
+  }
   const box=$('text'); box.textContent='';
   norm=[];spans=[];punct=[];pz=[];
   const frag=document.createDocumentFragment();
@@ -272,6 +295,8 @@ function build(){
     frag.appendChild(div);
   }
   box.appendChild(frag);
+  sentStart=norm.length?[0]:[];
+  for(let i=1;i<norm.length;i++){ if(pz[i-1]===.3||spans[i].parentNode!==spans[i-1].parentNode)sentStart.push(i) }
   box.classList.toggle('mirror',store.get('mirror','0')==='1');
   cur=0;autoPos=0;vpos=0;anchor=0;hist=[];hold=0;paint(0,true);
   setScroll(0); scrollNow=0; scrollTarget=0;
@@ -280,6 +305,7 @@ function build(){
 $('go').onclick=()=>{
   store.set('mirror',$('mirrorEdit').checked?'1':'0');
   if(!$('script').value.trim()) return;
+  build(); if(!norm.length){toast('没有可以念的正文，请检查是否都写在括号里');return}
   $('edit').style.display='none'; $('run').classList.add('show');
   build(); setMode(mode); requestWake();
 };
@@ -315,7 +341,7 @@ function targetFor(pos){
   const y0=spans[rs].offsetTop, nx=spans[re+1];
   const y1=nx?nx.offsetTop:y0+spans[rs].offsetHeight;
   const f=Math.min(1,Math.max(0,(p-rs)/(re+1-rs)));
-  return y0+(y1-y0)*f-sc.clientHeight*0.34+spans[rs].offsetHeight/2;
+  return y0+(y1-y0)*f-sc.clientHeight*RL+spans[rs].offsetHeight/2;
 }
 function syncScroll(snap){
   paint(cur,true);
@@ -372,7 +398,7 @@ function frame(t){
     }
     $('heardTxt').textContent=`匀速滚动 ${$('spd').value} 像素/秒`;
   } else if(mode==='voice'&&!touching&&t-touchT>1500){
-    if(running){
+    if(running&&!held){
       // 语速跟随：说话期间，按估计的语速让位置持续往前走；识别结果只用来校准（拉回/追上），不再靠“突然跳”
       const now=performance.now(), prevV=vpos;
       // 识别断断续续时等得更久一点，并且逐渐减速，而不是突然停住
@@ -411,7 +437,7 @@ function indexAtY(y){ // 第一个“中心线在 y 之下”的字
   return lo;
 }
 function curFromScroll(){
-  const sc=$('scroller'); const lo=indexAtY(sc.scrollTop+sc.clientHeight*0.34);
+  const sc=$('scroller'); const lo=indexAtY(sc.scrollTop+sc.clientHeight*RL);
   if(lo!==cur){cur=lo;autoPos=lo;vpos=lo;anchor=lo;hist=[];hold=0;free=false;paint(lo)}
 }
 // ---------- 语音指令：整体上/下移若干行 ----------
@@ -421,7 +447,7 @@ function moveLines(k){ // k>0：内容向上移（往后读）；k<0：向下移
   if(!spans.length)return;
   const lineH=parseFloat(getComputedStyle($('text')).lineHeight)||40;
   const sc=$('scroller');
-  const idx=indexAtY(targetFor(cur)+k*lineH+sc.clientHeight*0.34);
+  const idx=indexAtY(targetFor(cur)+k*lineH+sc.clientHeight*RL);
   setCur(idx); autoPos=idx;
   if(mode==='auto'){scrollNow=Math.max(0,targetFor(idx));setScroll(scrollNow)}
   const n=Math.abs(k)===4?'四':'两';
@@ -441,15 +467,47 @@ const CMDS=[
   {k:'down',re:DNre, run:m=>moveLines(m.includes(MORE)?4:2)},
   {k:'top', re:/回到开头|回到开始|回到最前|回开头|回头开始|从头开始|重头开始|回到头/g, run:()=>{jumpTo(0);toast('⏮ 回到开头')}},
 ];
+// 句子级指令
+function sentIdx(i){let lo=0,hi=sentStart.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(sentStart[m]<=i)lo=m;else hi=m-1}return lo}
+function goSent(d){ // 0：这句重来；-1：上一句；1：下一句
+  if(!sentStart.length)return;
+  let k=sentIdx(anchor); const done=free&&sentStart[k]===anchor&&k>0; // 刚好念完一句，还没开始下一句
+  if(d===0&&done)k--; else if(d<0)k--; else if(d>0)k++;
+  k=Math.max(0,Math.min(sentStart.length-1,k)); jumpTo(sentStart[k]);
+  toast(d<0?'↑ 上一句':d>0?'↓ 下一句':'↺ 这句重来');
+}
+const PREVsrc='(回到|退回|往上|重念|重读)?上一句(话)?(重来|再来|重念|重读)?(一遍|一次)?';
+CMDS.push(
+  {k:'prev',re:new RegExp(PREVsrc,'g'),run:()=>goSent(-1)},
+  {k:'next',re:/(跳到|跳过|往下)?下一句|跳过(这|这一)句/g,run:()=>goSent(1)},
+  {k:'redo',re:/这(一)?(句|遍)(话)?(重来|重新来|再来|重念|重读|重录|不算)|重(新)?来一(遍|次)|再来一(遍|次)/g,cut:new RegExp(PREVsrc,'g'),run:()=>goSent(0)},
+  {k:'pause',re:/暂停一下|先暂停|暂停提词|提词暂停/g,run:()=>setHeld(true)},
+);
+// 语音暂停：画面停住，但麦克风还听着，说“继续”就恢复
+let held=false, heldAt=0, hearLen=0, pauseT=0, pauseTxt='';
+function setHeld(v){
+  if(held===v)return; held=v; heldAt=hearLen; cmdBase=hearLen; jumpCand=null; free=false; lastGrowT=0;
+  if(v){vpos=Math.min(vpos,Math.max(cur,anchor))}
+  $('start').textContent=$('ovPlay').textContent=v?'继续':'暂停';
+  toast(v?'⏸ 已暂停，说「继续」恢复':'▶ 继续跟随');
+}
+// 稿子里本来就要念到的词，不当指令
+function inScript(m){return norm.slice(Math.max(0,anchor-15),anchor+60).join('').includes(m)}
 let cmdSeen={},cmdBase=0;
 function checkCmd(txt){
-  const h=normStr(txt).join('').replace(ZAIre,''); let hit=false;
+  const full=normStr(txt).join(''), h=full.replace(ZAIre,''); let hit=false;
+  hearLen=normStr(txt).length;
+  if(held&&/继续|接着(念|读|来|录)/.test(full.slice(heldAt))){ setHeld(false); return true }
   for(const c of CMDS){
-    const ms=[...h.matchAll(c.re)].map(m=>m[0]);
+    const ms=[...(c.cut?h.replace(c.cut,'|'):h).matchAll(c.re)].map(m=>m[0]);
     const seen=cmdSeen[c.k]||0;
-    if(ms.length>seen){cmdSeen[c.k]=ms.length;hit=true;for(let i=seen;i<ms.length;i++)c.run(ms[i])}
+    if(ms.length>seen){cmdSeen[c.k]=ms.length;for(let i=seen;i<ms.length;i++){ if(inScript(ms[i]))continue; hit=true;c.run(ms[i]) }}
   }
-  if(hit)cmdBase=normStr(txt).length; // 之后只用指令之后的内容去对稿
+  // 单说“暂停”：说完停顿 0.7 秒才算，避免把句子里的“暂停”当指令
+  if(full!==pauseTxt){ clearTimeout(pauseT); pauseTxt=full;
+    if(!held&&/暂停$/.test(full)&&!inScript('暂停')) pauseT=setTimeout(()=>{if(running&&mode==='voice')setHeld(true)},700);
+  }
+  if(hit)cmdBase=hearLen; // 之后只用指令之后的内容去对稿
   return hit;
 }
 // ---------- 全屏 ----------
@@ -485,13 +543,15 @@ document.querySelectorAll('#sensSeg button').forEach(b=>b.onclick=()=>setSens(b.
 $('ovSens').onclick=()=>{const ks=Object.keys(SENS);setSens(ks[(ks.indexOf(sens)+1)%ks.length]);showOv()};
 setSens(sens,true);
 $('ovExit').onclick=exitFull;
-$('ovPlay').onclick=()=>{running?stopAll():startAll();showOv()};
+$('ovPlay').onclick=()=>{togglePlay();showOv()};
 $('ovFs-').onclick=()=>{setFs(Math.max(24,(+store.get('fs',40))-4));syncScroll(true);showOv()};
 $('ovFs+').onclick=()=>{setFs(Math.min(120,(+store.get('fs',40))+4));syncScroll(true);showOv()};
 $('ovLs-').onclick=()=>{setLs((+store.get('ls',0.02))-0.02);syncScroll(true);showOv()};
 $('ovLs+').onclick=()=>{setLs((+store.get('ls',0.02))+0.02);syncScroll(true);showOv()};
 $('ovLh-').onclick=()=>{setLh((+store.get('lh',1.65))-0.1);syncScroll(true);showOv()};
 $('ovLh+').onclick=()=>{setLh((+store.get('lh',1.65))+0.1);syncScroll(true);showOv()};
+$('ovRl-').onclick=()=>{setRl(RL*100-4);syncScroll(true);showOv()};
+$('ovRl+').onclick=()=>{setRl(RL*100+4);syncScroll(true);showOv()};
 $('ovSlow').onclick=()=>{$('spd').value=Math.max(8,+$('spd').value-6);store.set('spd2',$('spd').value);showOv()};
 $('ovFast').onclick=()=>{$('spd').value=Math.min(200,+$('spd').value+6);store.set('spd2',$('spd').value);showOv()};
 
@@ -507,7 +567,8 @@ function setMode(m){
 }
 document.querySelectorAll('#modeSeg button').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
 
-$('start').onclick=()=>{ running?stopAll():startAll() };
+function togglePlay(){ held?setHeld(false):running?stopAll():startAll() }
+$('start').onclick=togglePlay;
 function startAll(){
   if(mode==='voice'){
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -515,14 +576,20 @@ function startAll(){
     if(!window.isSecureContext){$('heardTxt').textContent='需要 https 或 localhost 才能用麦克风（见说明）';return}
     recWanted=true; startRec(SR);
   }
-  running=true; autoPos=cur; vpos=anchor=cur; hist=[]; hold=0; lastGrowT=0; gapE=500; free=false; scrollNow=$('scroller').scrollTop;
+  running=true; held=false; autoPos=cur; vpos=anchor=cur; hist=[]; hold=0; lastGrowT=0; gapE=500; free=false; scrollNow=$('scroller').scrollTop;
   $('start').textContent='暂停'; $('start').classList.add('on'); $('start').classList.remove('primary');
   $('ovPlay').textContent='暂停';
   if(!$('run').classList.contains('full')) enterFull();
 }
+// 彻底放开麦克风：先断开回调，再 stop + abort，避免 onend 又把它重新打开
+function releaseMic(){
+  const r=rec; rec=null; if(!r)return;
+  r.onresult=r.onend=r.onerror=null;
+  try{r.stop()}catch(e){} try{r.abort()}catch(e){}
+}
 function stopAll(){
-  running=false; recWanted=false;
-  try{rec&&rec.abort()}catch(e){} rec=null;
+  running=false; recWanted=false; held=false; clearTimeout(pauseT);
+  releaseMic();
   $('dot').classList.remove('live');
   $('start').textContent='开始'; $('start').classList.remove('on'); $('start').classList.add('primary');
   $('ovPlay').textContent='继续';
@@ -530,9 +597,10 @@ function stopAll(){
 
 // ---------- 语音识别 + 对齐 ----------
 function startRec(SR){
-  cmdSeen={};cmdBase=0;prevHLen=0;lastTxt='';lastResT=performance.now(); // 新的识别会话，累计文本从头算
+  if(document.visibilityState==='hidden')return; // 页面不在前台，绝不开麦克风
+  cmdSeen={};cmdBase=0;heldAt=0;hearLen=0;pauseTxt='';prevHLen=0;lastTxt='';lastResT=performance.now(); // 新的识别会话，累计文本从头算
   const me=rec=new SR(); rec.lang='zh-CN'; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
-  rec.onstart=()=>$('dot').classList.add('live');
+  rec.onstart=()=>{ if(rec!==me){try{me.abort()}catch(e){} return} $('dot').classList.add('live') }; // 启动途中就被停掉：立刻关掉
   rec.onerror=e=>{ if(e.error==='not-allowed'||e.error==='service-not-allowed'){recWanted=false;$('heardTxt').textContent='麦克风/语音识别权限被拒绝：请在 设置→Safari 里允许，并在 设置→通用→键盘 打开「听写」';stopAll()} };
   rec.onend=()=>{ if(rec!==me)return; $('dot').classList.remove('live'); if(recWanted){ setTimeout(()=>{ if(recWanted&&rec===me)startRec(SR) },80) } }; // 尽快重连，少漏字
   rec.onresult=ev=>{
@@ -540,7 +608,7 @@ function startRec(SR){
     let txt=''; for(let i=0;i<ev.results.length;i++)txt+=ev.results[i][0].transcript;
     $('heardTxt').textContent=txt+'  · '+rate.toFixed(1)+'字/秒';
     if(checkCmd(txt))return;
-    onHeard(txt);
+    if(!held)onHeard(txt);
   };
   try{rec.start()}catch(e){}
 }
@@ -642,7 +710,16 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 // ---------- 防息屏 ----------
 let wake=null;
 async function requestWake(){try{wake=await navigator.wakeLock.request('screen')}catch(e){}}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&$('run').classList.contains('show'))requestWake()});
+// 离开页面（回桌面、切 App、关掉、锁屏）就关麦克风并暂停；回来后点「继续」从原处接着念
+let leftWhileOn=false;
+function leavePage(){ if(mode==='voice'&&(running||rec)){leftWhileOn=true;stopAll()} }
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden'){leavePage();return}
+  if($('run').classList.contains('show'))requestWake();
+  if(leftWhileOn){leftWhileOn=false;toast('麦克风已关闭，点「继续」接着念');if($('run').classList.contains('full'))showOv(true);else $('start').textContent='继续'}
+});
+window.addEventListener('pagehide',leavePage);
+document.addEventListener('freeze',leavePage);
 </script>
 </body>
 </html>
